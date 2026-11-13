@@ -29,7 +29,7 @@ test('MCU multi-block responses broadcast wide states to both players', { timeou
     reply[13]=1; reply[17]=1; reply.writeInt32LE(1,48); reply.writeInt32LE(1,52)
     return reply
   }
-  const server = createGame(rpc, null, {port:0}), clients=[]
+  const server = createGame(rpc, {port:0}), clients=[]
   try {
     await once(server, 'listening')
     for (const username of ['FunctionalOne','FunctionalTwo']) {

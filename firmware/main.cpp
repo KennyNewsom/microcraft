@@ -99,7 +99,7 @@ int main() {
             unsigned slot=p[0]; int32_t x=int32_t(get32(p+1)),z=int32_t(get32(p+5));
             if(!configured || slot>=World::SLOTS || world.chunks[slot].active ||
                x < -62500 || x > 62499 || z < -62500 || z > 62499 || world.find(x,z)>=0) fail(12);
-            world.chunks[slot]={x,z,true,false};
+            world.chunks[slot]={x,z,true,false,0};
             memset(p,0,48); p[0]=1;
         } else if(op==19) {
             unsigned slot=p[0];

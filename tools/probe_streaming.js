@@ -22,8 +22,10 @@ async function main () {
   try {
     const start = Date.now()
     const a = connect('ChunkProbeA'); await once(a, 'position')
+    assert.equal(a.chunks.size, 81)
+    const shrunk = once(a, 'chunk_batch_finished')
+    const b = connect('ChunkProbeB'); await Promise.all([once(b, 'position'), shrunk])
     assert.equal(a.chunks.size, 25)
-    const b = connect('ChunkProbeB'); await once(b, 'position')
     assert.equal(b.chunks.size, 25)
     console.log('Two clients joined:', (Date.now()-start)/1000, 'seconds')
     const move = async (subject, observer, x, z) => {

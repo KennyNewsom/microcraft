@@ -50,7 +50,7 @@ test('signed chat validates certificates, message integrity and bounded acknowle
 
 test('two wire clients receive skin properties, chat sessions and verifiable unmodified chat', { timeout: 15000 }, async () => {
   const skin = { name: 'textures', value: 'test-texture-property', signature: 'test-property-signature' }
-  const server = createGame(require('./helpers/fake-mcu').fakeMCU().rpc, null,
+  const server = createGame(require('./helpers/fake-mcu').fakeMCU().rpc,
     { port: 0, 'online-mode': true, beforeLogin: c => { c.profile = { properties: [skin] } } })
   // Test-only trust root. Production always uses Mojang's key.
   server.on('login', c => { c.microcraftChat.authority = ca.publicKey })

@@ -13,7 +13,7 @@ const serialPort = process.env.MICROCRAFT_PORT || 'COM5'
 const baud = process.env.MICROCRAFT_BAUD || '230400'
 const child = spawn(process.env.PYTHON || 'python', ['-u', path.join(__dirname, 'bridge.py'),
   '--port', serialPort, '--baud', baud], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] })
-let game; let proxy; let identity; let nextId = 1; let stopped = false
+let game; let proxy; let identity; let testPlayer; let nextId = 1; let stopped = false
 const pending = new Map()
 function stop (error) {
   if (stopped) return
@@ -21,6 +21,7 @@ function stop (error) {
   console.error(error.message)
   for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error) }
   pending.clear()
+  testPlayer?.end('Bridge stopped')
   proxy?.kill()
   identity?.service.close()
   if (game) {
@@ -44,7 +45,6 @@ readline.createInterface({ input: child.stdout }).on('line', line => {
   try {
     const m = JSON.parse(line)
     if (m.event === 'progress') console.log(`Startup: ${m.packets}/10000 exact echoes`)
-    if (m.event === 'restored') console.log(`Streamed ${m.bytes} saved world bytes from PC; MCU readback matched`)
     if (m.event === 'fatal') return stop(new Error(m.error))
     if (m.event === 'ready') {
       console.log('Startup gate PASSED:', m.report)
@@ -64,17 +64,24 @@ process.on('SIGINT', () => { stop(new Error('Stopped by user')); process.exitCod
 async function startGame () {
   if (useCompatibility) identity = await compatibility.identityService(network.onlineMode)
   if (stopped) { identity?.service.close(); return }
-  game = createGame(rpc, null, { host: useCompatibility ? '127.0.0.1' : network.host,
+  game = createGame(rpc, { host: useCompatibility ? '127.0.0.1' : network.host,
     port: useCompatibility ? 0 : network.port, 'online-mode': useCompatibility ? false : network.onlineMode,
     authenticatedProxy: useCompatibility && network.onlineMode,
     beforeLogin: useCompatibility ? client => {
       const p = client.forwardedProfile
       client.uuid = p.uuid; client.username = p.name; client.profile = { properties: p.properties }
+      client.microcraftTestClient = p.localTest === true
     } : undefined })
   if (useCompatibility) compatibility.installIdentity(game, identity)
   game.on('listening', () => {
     if (useCompatibility) proxy = compatibility.startProxy(network, game.socketServer.address().port, identity, stop)
-    console.log(`Java ${useCompatibility ? '26.1 + 26.2 compatibility starting' : '26.1 ready'} at ${network.host}:${network.port}; account verification ${network.onlineMode ? 'ON' : 'OFF'}`)
+    console.log(`Java ${useCompatibility ? '26.1 / 26.2 / 26.3 compatibility starting' : '26.1 ready'} at ${network.host}:${network.port}; account verification ${network.onlineMode ? 'ON' : 'OFF'}`)
+    if (!network.onlineMode) console.log('Offline mode: Minecraft cannot guarantee verified chat; its warning is expected.')
+    if (process.argv.includes('--test-player')) {
+      testPlayer = require('./test-player').startTestPlayer({ port: game.socketServer.address().port,
+        registerConnection: identity ? (socket, uuid) => identity.reserveTestClient(socket, uuid) : undefined,
+        onFailure: error => console.error('Test player:', error.message) })
+    }
     if (network.playit) console.log(`playit: Minecraft Java/TCP tunnel -> 127.0.0.1:${network.port}; Proxy Protocol: None`)
   })
   game.on('error', stop)

@@ -79,10 +79,11 @@ def main():
                 snapshot,_=pager.snapshot(pager.loaded[(0,0)]['slot']); assert snapshot==dict(pairs)
                 print(f'Capacity PASS: {limit} wide-state edits survive unload and disk reload',flush=True)
             cap_end=struct.unpack('<12I',link.command(4))
+            view_chunks=len(pager.loaded)
             pager.close()
             report={'gate':gate,'capability':cap,'streaming':pager.streaming,'compression':compression,'stack_used':cap_end[9],
                     'capacity_test':args.capacity_test,
-                    'descriptor_load_ms':view_ms,'full_25_chunk_stream_ms':all_ms,'samples':results}
+                    'descriptor_load_ms':view_ms,'view_chunks':view_chunks,'full_view_stream_ms':all_ms,'samples':results}
             Path(args.output).write_text(json.dumps(report,indent=2)+'\n')
             print(json.dumps(report,indent=2),flush=True)
             if args.reset: link.command(30)

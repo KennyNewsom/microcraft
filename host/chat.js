@@ -128,6 +128,7 @@ function installChat (server, sessions, secure) {
     client.on('chat_command', unsupportedCommand)
     client.on('chat_command_signed', unsupportedCommand)
     client.on('chat_message', guard(packet => {
+      if (client.microcraftTestClient) throw new Error('The local test player cannot send chat.')
       const now = Date.now()
       budget = Math.min(40, budget + (now - budgetTime) / 1000); budgetTime = now
       if (--budget < 0) throw new Error('Chat sent too quickly')

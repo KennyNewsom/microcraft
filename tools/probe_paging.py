@@ -1,6 +1,5 @@
 """Hardware paging test in a temporary PC world; reset board before and after."""
 from pathlib import Path
-import json
 import shutil
 import struct
 import sys
@@ -33,7 +32,7 @@ def main():
             for actor in range(4): assert link.command(9, actor_data(actor))[12]
             start = time.monotonic(); pager.view(0, (1, 1))
             for key in pager.loaded: pager.read(key)
-            print('25 complete chunks streamed in', round(time.monotonic()-start, 3), 'seconds', flush=True)
+            print('81 complete solo chunks streamed in', round(time.monotonic()-start, 3), 'seconds', flush=True)
             if (root/'blocks.bin').exists():
                 old = (root/'blocks.bin').read_bytes()
                 for cz in range(2):

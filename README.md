@@ -1,6 +1,6 @@
 # Microcraft
 
-Experimental Minecraft Java **26.1 and 26.2** server with authoritative C++ game logic and
+Experimental Minecraft Java **26.1, 26.2 and 26.3** server with authoritative C++ game logic and
 terrain generation on a **micro:bit v2**. The PC handles USB transport, Minecraft
 network packets, version translation, and persistent storage. Geyser is not included.
 
@@ -24,10 +24,14 @@ rebuilds the default PNG without overwriting an existing custom `server-icon.png
 
 ## World generation and paging
 
-- The server fixes view distance at **2 chunks**: a 5 × 5 square per player.
-  Environmental fog starts at 6 blocks and becomes opaque at 14 blocks. Vanilla
-  needs neighboring chunks to render its outer sections, so the fog covers the
-  inner rendered edge (as close as 16 blocks), not just the loaded-chunk boundary.
+- View distance scales with connected players: **4 chunks when alone** (9 × 9,
+  81 chunks), and **2 chunks with two to four players** (5 × 5 each).
+  Existing clients receive Minecraft's live view-distance packet when another
+  player joins or leaves; no reconnect is needed. The client's own setting may
+  limit visibility further. Two chunks is the supported multiplayer minimum.
+  Fog also updates live: 30–46 blocks alone and 6–14 blocks in multiplayer.
+  Vanilla needs neighboring chunks to render outer sections, so fog covers the
+  dependable inner rendered edge before chunks disappear.
 - Four players can explore independently. The micro:bit retains the union of their
   views, up to **100 chunk descriptors**. A chunk unloads only when no player
   needs it.
@@ -71,7 +75,7 @@ in `world/chunks-v1/`, so back up that **entire directory** going forward.
 ## Setup and run
 
 You need a micro:bit v2, a USB data cable, Node.js, Python 3, JDK 17 or newer,
-and a Minecraft Java **26.1 or 26.2** client. Set `JAVA_HOME` if your JDK is not
+and a Minecraft Java **26.1, 26.2 or 26.3** client. Set `JAVA_HOME` if your JDK is not
 on PATH. Development uses Windows, Node.js 24, Python 3.14, and JDK 26.
 
 ```powershell
@@ -81,17 +85,18 @@ npm.cmd run setup:versions
 ```
 
 Version compatibility starts automatically with the bridge. It uses the pinned
-[ViaProxy 3.4.12 release](https://github.com/ViaVersion/ViaProxy/releases/tag/v3.4.12)
-on the PC to translate 26.2 clients to the bridge's 26.1 protocol. The setup command
-verifies its SHA-256 and builds the included identity plugin. Both client versions
-can play together; this does not add 26.2 blocks or mechanics to the micro:bit.
-The proxy authenticates accounts in public mode and hands their profiles to a
+[ViaProxy 3.4.14 release](https://github.com/ViaVersion/ViaProxy/releases/tag/v3.4.14)
+on the PC to translate 26.2 and 26.3 clients to the bridge's 26.1 protocol. The setup command
+verifies its SHA-256 and builds the included identity plugin. All three client versions
+can play together; this does not add newer blocks or mechanics to the micro:bit.
+Existing world files need no conversion; terrain and saved block-state IDs stay unchanged.
+The proxy authenticates accounts by default and hands their profiles to a
 protected loopback backend. Signed chat, skins, and skin overlays are preserved.
 The configured port and playit tunnel still point to the public listener.
 
 Set `MICROCRAFT_COMPAT=false` to run the original direct 26.1 listener without
 Java. `node tools/probe_versions.js` exercises simultaneous clients through 26.1
-and actual 26.2 wire translation against a fake MCU, including signed chat.
+and actual 26.3 wire translation against a fake MCU, including signed chat.
 
 Build and flash the firmware below. Find the serial port in Device Manager; COM5
 is the default. The MICROBIT drive is a flashing interface, not world storage.
@@ -114,7 +119,7 @@ npm.cmd start
    login also includes PC encoding, version translation, and client rendering.
    Moving across a chunk boundary streams only the newly visible strip.
 
-The server uses offline authentication for trusted LAN testing and supports four
+The server verifies Minecraft accounts by default and supports four
 creative players with distinct usernames. Set `MICROCRAFT_HOST=127.0.0.1` to listen
 only locally. For authenticated external connections through playit.gg, use
 `npm.cmd run start:playit` and follow [the playit setup guide](docs/playit.md).
@@ -150,8 +155,14 @@ crafting, survival, falling blocks, fluid simulation, collision simulation, or d
 The client receives static full skylight. The 128-block build height is smaller than
 vanilla's overworld; the network dimension still uses vanilla registry definitions.
 
-`npm.cmd run test-player` joins a movement-only MicroBot which occupies the second
-slot. It never edits blocks. Close it to free that slot for another client.
+Start with `node host/server.js --playit --test-player` to add a movement-only
+MicroBot without a second Minecraft account. It uses a one-use private loopback
+reservation, cannot send chat, crosses chunk boundaries, and logs a health report
+every 30 seconds. Public account authentication remains enabled. The standalone
+`npm.cmd run test-player` command is for an explicitly offline local test server.
+Set `MICROCRAFT_ONLINE_MODE=false` only for offline testing; Minecraft's unverified
+chat warning is expected in that mode. Normal authenticated operation uses the
+players' Mojang-issued chat certificates; no purchased server certificate is needed.
 
 ## Build firmware
 
@@ -196,7 +207,8 @@ DAPLink on the separate interface MCU.
 ```powershell
 npm.cmd test
 node tools/probe_streaming.js  # offline test server, two free player slots; read-only
-node tools/probe_versions.js   # isolated 26.1/26.2 translation test, no MCU needed
+node tools/probe_versions.js   # isolated 26.1/26.3 translation test, no MCU needed
+node tools/probe_versions.js 26.2 # legacy translation regression, no MCU needed
 ```
 
 The suite covers startup corruption/drop failures, save migration, modified-only

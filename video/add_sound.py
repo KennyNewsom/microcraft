@@ -2,9 +2,10 @@
 import bpy
 import numpy as np
 import wave
+import sys
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent / 'output'
+OUT = Path(__file__).resolve().parent / 'output' / 'dark'
 RATE = 48000
 audio = np.zeros((RATE * 6, 2), dtype=np.float64)
 rng = np.random.default_rng(27)
@@ -23,40 +24,44 @@ def tone(freq, duration, decay=4, shimmer=False):
         signal += .23*np.sin(2*np.pi*freq*2*t) + .10*np.sin(2*np.pi*freq*3*t)
     return signal * envelope * np.minimum(1, (duration-t)/.04)
 
-# Soft upward electronic sweep as the board and world enter.
+# Low, restrained D-minor drone with a slow pulse as the board emerges.
 t = np.arange(round(1.65*RATE))/RATE
-sweep = np.sin(2*np.pi*(95*t + 130*t*t))
-add(.08, sweep * np.sin(np.pi*t/1.65)**2, .12, -.15)
+sweep = np.sin(2*np.pi*(55*t + 18*t*t))
+add(.08, sweep * np.sin(np.pi*t/1.65)**2, .10, -.15)
+t = np.arange(round(5.75*RATE))/RATE
+drone = (.6*np.sin(2*np.pi*73.416*t)+.24*np.sin(2*np.pi*110*t)+.14*np.sin(2*np.pi*146.832*t))
+drone *= np.sin(np.pi*t/5.75)**2*(.78+.22*np.sin(2*np.pi*.45*t))
+add(.08,drone,.13)
 
 # Rounded voxel clicks, timed to the staggered title and house arrivals.
-for i in range(16):
+for i in range(10):
     t = np.arange(round(.105*RATE))/RATE
-    click = (.55*np.sin(2*np.pi*(650+37*i)*t) + .22*rng.normal(size=len(t)))
+    click = (.55*np.sin(2*np.pi*(280+19*i)*t) + .06*rng.normal(size=len(t)))
     click *= (1-np.exp(-t*1500))*np.exp(-t*65)
-    add(.50+i*.087, click, .14, -.65+1.3*i/15)
+    add(.58+i*.13, click, .07, -.45+.9*i/9)
 
 # A gentle low impact as the assembled world settles.
 t = np.arange(round(.45*RATE))/RATE
-add(1.85, np.sin(2*np.pi*(90*t-35*t*t))*np.exp(-t*11)*(1-np.exp(-t*200)), .23)
+add(1.85, np.sin(2*np.pi*(65*t-20*t*t))*np.exp(-t*9)*(1-np.exp(-t*100)), .14)
 
 # Small digital arpeggio follows the moving data along the tether.
-for i, freq in enumerate([523.25, 659.25, 783.99, 1046.50]):
-    add(2.12+i*.14, tone(freq,.65,7,True), .105, -.4+i*.27)
+for i, freq in enumerate([293.665, 261.626, 220.0, 146.832]):
+    add(2.12+i*.23, tone(freq,1.05,3.8,True), .11, -.30+i*.20)
 
-# Warm resolving C-major chime when the final caption appears.
-for freq, pan in [(523.25,-.4),(659.25,0),(783.99,.4),(1046.50,.15)]:
-    chime = tone(freq,2.8,1.7,True)
-    add(3.08,chime,.115,pan)
-    add(3.28,chime,.024,-pan)
+# A low D-minor closing bell, held in the dark instead of a bright major flourish.
+for freq, pan in [(146.832,-.35),(174.614,0),(220,.35),(293.665,.1)]:
+    chime = tone(freq,2.8,1.25,True)
+    add(3.08,chime,.085,pan)
+    add(3.42,chime,.022,-pan)
 
 # Low-level stereo echoes; fade the ending cleanly to silence.
 dry = audio.copy()
-for delay, gain in [(0.14,.12),(.29,.065)]:
+for delay, gain in [(0.23,.18),(.47,.10),(.71,.05)]:
     n = round(delay*RATE)
     audio[n:] += dry[:-n,::-1]*gain
-audio[-round(.5*RATE):] *= np.linspace(1,0,round(.5*RATE))[:,None]
+audio[-round(.8*RATE):] *= np.linspace(1,0,round(.8*RATE))[:,None]
 peak = float(np.max(np.abs(audio)))
-audio *= .70/max(peak, .001)
+audio *= .50/max(peak, .001)
 pcm = (audio*32767).astype('<i2')
 wav = OUT/'Microcraft_Soundtrack.wav'
 with wave.open(str(wav),'wb') as f:
@@ -81,6 +86,8 @@ scene.sequence_editor_create().sequences.new_sound('Original Microcraft sound de
 output_settings(scene)
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT/'Microcraft_Outro_with_sound.blend'))
+if '--audio-only' in sys.argv:
+    raise SystemExit(0)
 
 # Encode the already rendered picture with audio without re-rendering geometry.
 bpy.ops.wm.read_factory_settings(use_empty=True)

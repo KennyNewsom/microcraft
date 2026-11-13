@@ -106,7 +106,11 @@ become dirty; returning a block to its procedural value removes its delta.
 ## PC-only RPCs
 
 Node sends JSON lines to Python. Op 21 (slot u8, center chunk x/z i32) reconciles
-the union of four 5x5 views. Op 22 (chunk x/z i32) reads and decompresses a resident
+the active view union: one 9x9 view when alone, or up to four 5x5 views in
+multiplayer. Every join/leave recomputes all views, evicts unneeded chunks before
+allocating replacements, and preserves the 100-descriptor maximum. Node sends
+live view-distance and chunk-biome packets so stationary clients also update
+their radius and fog without reconnecting. Op 22 (chunk x/z i32) reads and decompresses a resident
 MCU chunk. These two opcodes are not sent to the serial wire. Leaving removes a
 player's view. View changes and edits are serialized; movement bursts coalesce.
 Op 22 returns 65,536 bytes of little-endian u16 states. Python appends changed

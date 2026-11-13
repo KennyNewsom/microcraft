@@ -50,7 +50,7 @@ class ChunkTests(unittest.TestCase):
     def test_unmodified_discard_modified_reload_and_restart(self):
         store = ChunkStore(self.root); link = Link(); pager = Pager(link, store)
         pager.view(0, (0, 0))
-        self.assertEqual(len(pager.loaded), 25)
+        self.assertEqual(len(pager.loaded), 81)
         target = pager.loaded[(0, 0)]['slot']
         link.slots[target]['edits'][12] = 65
         link.slots[target]['dirty'] = True
@@ -93,7 +93,7 @@ class ChunkTests(unittest.TestCase):
         self.assertEqual(len(pager.loaded), 50)
         self.assertEqual(pager.loaded[(0, 0)]['slot'], slot)
         pager.view(1)
-        self.assertEqual(len(pager.loaded), 25)
+        self.assertEqual(len(pager.loaded), 81)
         self.assertNotIn((0, 0), pager.loaded)
         pager.view(0)
         self.assertFalse(pager.loaded)
@@ -111,6 +111,33 @@ class ChunkTests(unittest.TestCase):
         pager.view(3)
         self.assertEqual(len(pager.loaded), 50)
         with self.assertRaises(ValueError): pager.view(4, (0, 0))
+
+    def test_join_shrinks_saves_only_dirty_outer_chunk_and_leave_restores(self):
+        store = ChunkStore(self.root)
+        link = Link()
+        pager = Pager(link, store)
+        pager.view(0, (-1, -1))
+        self.assertEqual(len(pager.loaded), 81)
+        key = (-5, -5)
+        entry = link.slots[pager.loaded[key]['slot']]
+        entry['edits'][60] = 65
+        entry['dirty'] = True
+        pager.view(1, (100, 100))
+        self.assertEqual(len(pager.loaded), 50)
+        self.assertNotIn(key, pager.loaded)
+        self.assertEqual(store.load(key), {60: 65})
+        self.assertEqual(sorted(p.name for p in (self.root/'chunks-v1').glob('*.json')),
+                         ['-5.-5.json', 'world.json'])
+        for actor in (2, 3):
+            pager.view(actor, (100*actor, 100*actor))
+            self.assertLessEqual(len(pager.loaded), 100)
+            self.assertLessEqual(len(link.slots), 100)
+        for actor in (3, 2, 1):
+            pager.view(actor)
+        self.assertEqual(len(pager.loaded), 81)
+        restored = link.slots[pager.loaded[key]['slot']]
+        self.assertEqual(restored['edits'], {60: 65})
+        self.assertIn((-5, 3), pager.loaded, 'Unmodified outer chunks regenerate too')
 
     def test_large_cache_snapshot_uses_advertised_cursor_limit(self):
         link=Link(16384); store=ChunkStore(self.root); pager=Pager(link,store,16384)

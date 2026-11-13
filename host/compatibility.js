@@ -6,7 +6,8 @@ const path = require('node:path')
 const { spawn } = require('node:child_process')
 const root = path.resolve(__dirname, '..')
 const directory = path.join(root, '.tools', 'viaproxy')
-const jar = path.join(directory, 'ViaProxy-3.4.12.jar')
+const { version: proxyVersion } = require('./proxy-version.json')
+const proxyJar = path.join(directory, `ViaProxy-${proxyVersion}.jar`)
 
 function javaExecutable () {
   if (process.env.JAVA_HOME) return path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')
@@ -40,6 +41,15 @@ async function identityService (onlineMode) {
   })
   await new Promise((resolve, reject) => { service.once('error', reject); service.listen(0, '127.0.0.1', resolve) })
   return { service, token, url: `http://127.0.0.1:${service.address().port}/identity`,
+    reserveTestClient (socket, uuid) {
+      if (socket.remoteAddress !== '127.0.0.1' || socket.localAddress !== '127.0.0.1' || socket.destroyed) {
+        throw new Error('Test player must use a live loopback connection')
+      }
+      // Only the bridge itself can reserve this connection. No network endpoint
+      // or public username exception is provided, and this bot cannot send chat.
+      identities.set(socket.localPort, { port: socket.localPort, uuid, name: 'MicroBot',
+        properties: [], authenticated: false, localTest: true, expires: Date.now() + 10000 })
+    },
     consume (client, name) {
       const p = identities.get(client.socket.remotePort)
       identities.delete(client.socket.remotePort)
@@ -61,11 +71,11 @@ function installIdentity (server, identities) {
   })
 }
 
-function startProxy (network, backendPort, identity, onFailure) {
-  const config = path.join(directory, 'microcraft.yml')
+function startProxy (network, backendPort, identity, onFailure, workingDirectory = directory) {
+  const config = path.join(workingDirectory, 'microcraft.yml')
   fs.writeFileSync(config, `bind-address: ${JSON.stringify(`${network.host}:${network.port}`)}\ntarget-address: 127.0.0.1:${backendPort}\ntarget-version: '26.1'\nproxy-online-mode: ${network.onlineMode}\nauth-method: NONE\nchat-signing: true\nignore-protocol-translation-errors: false\nwildcard-domain-handling: NONE\ncompression-threshold: 256\n`)
-  const child = spawn(javaExecutable(), ['-Xmx512m', '-jar', jar, 'config', config], {
-    cwd: directory, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  const child = spawn(javaExecutable(), ['-Xmx512m', '-jar', proxyJar, 'config', config], {
+    cwd: workingDirectory, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, MICROCRAFT_IDENTITY_URL: identity.url, MICROCRAFT_IDENTITY_TOKEN: identity.token }
   })
   child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr)
@@ -75,8 +85,8 @@ function startProxy (network, backendPort, identity, onFailure) {
 }
 
 function checkInstalled () {
-  if (!fs.existsSync(jar) || !fs.existsSync(path.join(directory, 'plugins', 'MicrocraftIdentity.jar'))) {
+  if (!fs.existsSync(proxyJar) || !fs.existsSync(path.join(directory, 'plugins', 'MicrocraftIdentity.jar'))) {
     throw new Error('Run npm.cmd run setup:versions before starting version compatibility mode.')
   }
 }
-module.exports = { identityService, installIdentity, startProxy, checkInstalled, javaExecutable }
+module.exports = { identityService, installIdentity, startProxy, checkInstalled, javaExecutable, proxyJar }

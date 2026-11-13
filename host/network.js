@@ -14,7 +14,7 @@ function networkSettings (env = process.env, args = process.argv.slice(2)) {
     playit,
     host: env.MICROCRAFT_HOST || (playit ? '127.0.0.1' : '0.0.0.0'),
     port: Number(rawPort),
-    onlineMode: auth === undefined ? playit : auth === 'true'
+    onlineMode: auth === undefined || auth === 'true'
   }
 }
 

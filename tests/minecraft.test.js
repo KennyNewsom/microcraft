@@ -7,7 +7,7 @@ const { createGame, chunkPacket } = require('../host/minecraft')
 test('26.1 client completes configuration, receives chunks and MCU-authorized edits', { timeout: 15000 }, async () => {
   const { fakeMCU } = require('./helpers/fake-mcu')
   const fake = fakeMCU()
-  const server = createGame(fake.rpc, null, { port: 0 })
+  const server = createGame(fake.rpc, { port: 0 })
   let client
   try {
     await once(server, 'listening')
@@ -17,13 +17,13 @@ test('26.1 client completes configuration, receives chunks and MCU-authorized ed
     let tagsReceived = false
     let fogReceived = false
     client.on('registry_data', packet => {
-      if (packet.id !== 'minecraft:dimension_type') return
-      const entry = packet.entries.find(e => e.key === 'minecraft:overworld')
+      if (packet.id !== 'minecraft:worldgen/biome') return
+      const entry = packet.entries.find(e => e.key === 'microcraft:solo')
       const attributes = entry.value.value.attributes.value
-      assert.equal(attributes['minecraft:visual/fog_start_distance'].value, 6)
-      assert.equal(attributes['minecraft:visual/fog_end_distance'].value, 14)
+      assert.equal(attributes['minecraft:visual/fog_start_distance'].value, 30)
+      assert.equal(attributes['minecraft:visual/fog_end_distance'].value, 46)
       const vanilla = require('minecraft-data')('26.1').loginPacket.dimensionCodec
-      assert.equal(vanilla['minecraft:dimension_type'].entries[0].value.value.attributes.value['minecraft:visual/fog_end_distance'], undefined,
+      assert.equal(vanilla['minecraft:worldgen/biome'].entries[0].value.value.attributes.value['minecraft:visual/fog_end_distance'], undefined,
         'Server fog must not mutate the shared vanilla registry')
       fogReceived = true
     })
@@ -45,7 +45,7 @@ test('26.1 client completes configuration, receives chunks and MCU-authorized ed
     const [position] = await once(client, 'position')
     assert.equal(client.compressionThreshold, 256, 'Vanilla-compatible zlib is negotiated for client traffic')
     assert.equal(position.x, 16)
-    assert.equal(chunks, 25)
+    assert.equal(chunks, 81)
     assert.ok(tagsReceived)
     client.write('teleport_confirm', { teleportId: position.teleportId })
     const changed = once(client, 'block_change')

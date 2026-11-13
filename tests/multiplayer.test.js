@@ -8,7 +8,7 @@ test('four clients see players and shared edits; fifth refused and freed slot re
   const { fakeMCU } = require('./helpers/fake-mcu')
   const fake = fakeMCU()
   const players = fake.players; const actors = fake.calls
-  const server = createGame(fake.rpc, null, { port: 0 })
+  const server = createGame(fake.rpc, { port: 0 })
   const clients = []
   try {
     await once(server, 'listening')

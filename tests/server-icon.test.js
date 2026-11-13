@@ -28,7 +28,7 @@ test('icon reloads from disk and missing or wrong-sized custom images fall back'
 
 test('server-list status carries a PNG icon without allocating a player', async () => {
   let calls = 0
-  const server = createGame(async () => { calls++; throw new Error('Unexpected MCU call') }, null, { port: 0 })
+  const server = createGame(async () => { calls++; throw new Error('Unexpected MCU call') }, { port: 0 })
   try {
     await once(server, 'listening')
     const status = await mc.ping({ host: '127.0.0.1', port: server.socketServer.address().port, version: '26.1' })

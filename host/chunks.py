@@ -123,8 +123,9 @@ class Pager:
         else:
             self.views[actor] = center
         wanted = set()
+        radius = 4 if len(self.views) == 1 else 2
         for cx, cz in self.views.values():
-            wanted.update((x, z) for z in range(cz-2, cz+3) for x in range(cx-2, cx+3)
+            wanted.update((x, z) for z in range(cz-radius, cz+radius+1) for x in range(cx-radius, cx+radius+1)
                           if -LIMIT <= x < LIMIT and -LIMIT <= z < LIMIT)
         for key in list(self.loaded):
             if key not in wanted:

@@ -46,7 +46,7 @@ try {
     $env:MICROCRAFT_ONLINE_MODE = 'true'
     $env:MICROCRAFT_COMPAT = 'true'
     Write-Host 'Starting Microcraft. The 10,000-packet check takes about 70 seconds.'
-    Write-Host 'Join: schmidt-eq.tun.ply.gg   (Java 26.1 or 26.2)'
+    Write-Host 'Join: schmidt-eq.tun.ply.gg   (Java 26.1, 26.2 or 26.3)'
     Write-Host 'Keep this window open. Press Ctrl+C to stop the server.'
     & $nodeCommand.Source (Join-Path $projectDirectory 'host\server.js') --playit
     exit $LASTEXITCODE

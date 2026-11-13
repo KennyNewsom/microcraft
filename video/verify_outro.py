@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 out = Path(__file__).resolve().parent / 'output'
+if '--dark' in sys.argv: out /= 'dark'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.resolution_x = 1920

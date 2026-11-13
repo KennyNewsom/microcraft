@@ -2,9 +2,11 @@
 const mc = require('minecraft-protocol')
 const { installChat } = require('./chat')
 const { iconProvider } = require('./server-icon')
+const { viewDistance, viewRegistry, setViewBiome, biomeData } = require('./view-distance')
 const data = require('minecraft-data')('26.1')
 const Chunk = require('prismarine-chunk')('26.1')
 const { Vec3 } = require('vec3')
+const nbt = require('prismarine-nbt')
 const registryTags = require('./data/tags-26.1.json')
 const paletteNames = require('./data/palette.json')
 const statePalette = require('./data/states.json')
@@ -15,27 +17,15 @@ for (const group of statePalette.groups) if (group.item !== undefined) itemPalet
 const blockId = (bytes, i) => bytes.length === 65536 ? bytes.readUInt16LE(i * 2) : bytes[i]
 const setBlockId = (bytes, i, value) => { if (bytes.length === 65536) bytes.writeUInt16LE(value, i * 2); else bytes[i] = value }
 const HEIGHT = 128
-const FOG_START = 6
-const FOG_END = 14
-function viewRegistry () {
-  const codec = structuredClone(data.loginPacket.dimensionCodec)
-  const overworld = codec['minecraft:dimension_type'].entries.find(entry => entry.key === 'minecraft:overworld')
-  const attributes = overworld.value.value.attributes.value
-  // Vanilla requires all eight neighboring chunks to mesh a section. The outer
-  // ring of our 5x5 view supplies those neighbors; the dependable rendered edge
-  // can be only 16 blocks away. Fog must be opaque before that inner edge.
-  // Registry IDs remain unchanged, and no additional MCU chunks are loaded.
-  attributes['minecraft:visual/fog_start_distance'] = { type: 'float', value: FOG_START }
-  attributes['minecraft:visual/fog_end_distance'] = { type: 'float', value: FOG_END }
-  return codec
-}
+const DIRECTIONS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
 const index = (x, y, z) => (z * 16 + x) * HEIGHT + y
 const inside = p => Number.isInteger(p.x) && Number.isInteger(p.y) && Number.isInteger(p.z) &&
   p.x >= -1000000 && p.x < 1000000 && p.y >= 0 && p.y < HEIGHT && p.z >= -1000000 && p.z < 1000000
 const chunkKey = (x, z) => `${x},${z}`
-function chunkPacket (world, cx, cz) {
+function chunkPacket (world, cx, cz, distance = 2) {
   if (world.length !== 32768 && world.length !== 65536) throw new Error('Invalid MCU chunk size')
   const chunk = new Chunk()
+  setViewBiome(chunk, distance)
   for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) for (let y = 0; y < HEIGHT; y++) {
     chunk.setBlockStateId(new Vec3(x, y, z), palette[blockId(world, index(x, y, z))])
   }
@@ -52,11 +42,12 @@ function positionPacket (entityId, position, yaw, pitch) {
     z: position.readInt32LE(8) / 32, dx: 0, dy: 0, dz: 0, yaw, pitch, onGround: false }
 }
 
-function createGame (rpc, unused, options = {}) {
+function createGame (rpc, options = {}) {
   const getIcon = iconProvider()
   const secureChat = options['online-mode'] === true || options.authenticatedProxy === true
   const server = mc.createServer({ version: '26.1', host: '127.0.0.1', port: 25565,
     'online-mode': false, 'max-players': 4, motd: 'Microcraft | game logic on micro:bit v2',
+    enforceSecureProfile: secureChat,
     registryCodec: viewRegistry(),
     favicon: getIcon(),
     beforePing: response => { response.favicon = getIcon(); return response },
@@ -72,6 +63,20 @@ function createGame (rpc, unused, options = {}) {
   }
   const actorPayload = (slot, payload = Buffer.alloc(0)) => {
     const b = Buffer.alloc(48); payload.copy(b); b[47] = slot; return b
+  }
+  async function refreshViews () {
+    const active = sessions.filter(s => s?.joined && !s.ended)
+    const distance = viewDistance(active.length)
+    // Prepare the whole MCU union before reading any newly visible chunks.
+    // Pager shrinks all existing views before allocating a joining player's view.
+    for (const s of active) {
+      if (s.distance !== distance) s.client.write('update_view_distance', { viewDistance: distance })
+      const pos = coordinates(s)
+      const request = Buffer.alloc(9); request[0] = s.slot
+      request.writeInt32LE(Math.floor(pos.x / 16), 1); request.writeInt32LE(Math.floor(pos.z / 16), 5)
+      await applyChanged(await rpc(21, request))
+    }
+    for (const s of active) await s.syncView(distance, false)
   }
   async function applyChanged (response) {
     if (response.length < 48) return
@@ -154,13 +159,18 @@ function createGame (rpc, unused, options = {}) {
       x: pos.readInt32LE(0) / 32, y: pos.readInt32LE(4) / 32, z: pos.readInt32LE(8) / 32,
       dx: 0, dy: 0, dz: 0, yaw: 0, pitch: 0, flags: {} })
     client.on('end', () => {
-      ended = true; session.ready = false
+      ended = true; session.ended = true; session.ready = false
       for (const viewer of sessions) if (viewer?.ready) {
         viewer.client.write('entity_destroy', { entityIds: [session.entityId] })
         viewer.client.write('player_remove', { players: [client.uuid] })
       }
       // Keep the slot reserved until all old actions and the MCU leave have completed.
-      chain.then(() => transaction(async () => applyChanged(await playerRpc(10)))).catch(err => server.emit('bridgeError', err)).finally(() => {
+      chain.then(() => transaction(async () => {
+        await applyChanged(await playerRpc(10))
+        session.joined = false
+        session.chunks.clear()
+        await refreshViews()
+      })).catch(err => server.emit('bridgeError', err)).finally(() => {
         if (sessions[slot] === session) sessions[slot] = null
       })
     })
@@ -170,8 +180,10 @@ function createGame (rpc, unused, options = {}) {
       if (!spawn[12]) throw new Error('MCU player slot is occupied')
       if (ended) return
       session.position = Buffer.from(spawn.subarray(0, 12))
+      session.joined = true
+      const distance = viewDistance(sessions.filter(s => s?.joined && !s.ended).length)
       const login = data.loginPacket
-      client.write('login', { ...login, entityId: session.entityId, maxPlayers: 4, viewDistance: 2,
+      client.write('login', { ...login, entityId: session.entityId, maxPlayers: 4, viewDistance: distance,
         simulationDistance: 2, enforcesSecureChat: secureChat, worldState: { ...login.worldState, gamemode: 'creative' } })
       // 26.1 uses registry-backed clocks, not the old negative day-time field.
       // A zero rate stops client extrapolation, including for late joiners.
@@ -185,7 +197,7 @@ function createGame (rpc, unused, options = {}) {
       client.write('initialize_world_border', { x: 0, z: 0, oldDiameter: 2000000, newDiameter: 2000000,
         speed: 0, portalTeleportBoundary: 1000000, warningBlocks: 1, warningTime: 0 })
       client.write('game_state_change', { reason: 'level_chunks_load_start', gameMode: 0 })
-      await syncView()
+      await refreshViews()
       if (ended) return
       teleport(spawn)
       session.ready = true
@@ -195,22 +207,31 @@ function createGame (rpc, unused, options = {}) {
         showPlayer(session, other); showPlayer(other, session)
       }
     })
-    async function syncView () {
+    session.syncView = syncView
+    async function syncView (distance = session.distance, updatePager = true) {
+      if (ended) return
       const pos = coordinates(session)
       const cx = Math.floor(pos.x / 16); const cz = Math.floor(pos.z / 16)
-      if (session.center?.[0] === cx && session.center?.[1] === cz) return
-      const request = Buffer.alloc(9); request[0] = slot
-      request.writeInt32LE(cx, 1); request.writeInt32LE(cz, 5)
-      await applyChanged(await rpc(21, request))
+      if (session.center?.[0] === cx && session.center?.[1] === cz && session.distance === distance) return
+      if (updatePager) {
+        const request = Buffer.alloc(9); request[0] = slot
+        request.writeInt32LE(cx, 1); request.writeInt32LE(cz, 5)
+        await applyChanged(await rpc(21, request))
+      }
       if (ended) return
       const wanted = new Map()
-      for (let z = cz - 2; z <= cz + 2; z++) for (let x = cx - 2; x <= cx + 2; x++) {
+      for (let z = cz - distance; z <= cz + distance; z++) for (let x = cx - distance; x <= cx + distance; x++) {
         if (x >= -62500 && x < 62500 && z >= -62500 && z < 62500) wanted.set(chunkKey(x, z), [x, z])
       }
       client.write('update_view_position', { chunkX: cx, chunkZ: cz })
       for (const [key, entry] of session.chunks) if (!wanted.has(key)) {
         client.write('unload_chunk', { chunkX: entry.x, chunkZ: entry.z })
         session.chunks.delete(key)
+      }
+      if (session.distance !== distance && session.chunks.size) {
+        client.write('chunk_biomes', { biomes: [...session.chunks.values()].map(entry => ({
+          position: { x: entry.x, z: entry.z }, data: biomeData(distance, 24)
+        })) })
       }
       const missing = [...wanted].filter(([key]) => !session.chunks.has(key))
         .sort((a, b) => (a[1][0]-cx)**2+(a[1][1]-cz)**2 - ((b[1][0]-cx)**2+(b[1][1]-cz)**2))
@@ -219,14 +240,15 @@ function createGame (rpc, unused, options = {}) {
       for (const [key, [x, z]] of missing) {
         const payload = Buffer.alloc(8); payload.writeInt32LE(x); payload.writeInt32LE(z, 4)
         // Reuse an MCU-produced network copy when another player still sees this chunk.
-        const shared = sessions.find(other => other && other !== session && other.chunks.has(key))
+        const shared = sessions.find(other => other?.joined && !other.ended && other !== session && other.chunks.has(key))
         const bytes = shared ? Buffer.from(shared.chunks.get(key).bytes) : await rpc(22, payload)
         if (ended) return
         session.chunks.set(key, { x, z, bytes })
-        client.write('map_chunk', chunkPacket(bytes, x, z)); sent++
+        client.write('map_chunk', chunkPacket(bytes, x, z, distance)); sent++
       }
       client.write('chunk_batch_finished', { batchSize: sent })
       session.center = [cx, cz]
+      session.distance = distance
     }
     // Coalesce movement while serial chunk streaming is busy, rather than disconnecting.
     let latestMove = null; let moveQueued = false
@@ -297,7 +319,7 @@ function createGame (rpc, unused, options = {}) {
         }
       } else if (!result[13] && !ended) {
         const corrections = [p, clicked]
-        const direction = [[0,-1,0],[0,1,0],[0,0,-1],[0,0,1],[-1,0,0],[1,0,0]][placement.direction]
+        const direction = DIRECTIONS[placement.direction]
         if (action === 1 && direction) corrections.push({ x: clicked.x+direction[0], y: clicked.y+direction[1], z: clicked.z+direction[2] })
         for (const location of corrections) {
           if (!inside(location)) continue
@@ -305,8 +327,8 @@ function createGame (rpc, unused, options = {}) {
           const i = index((location.x%16+16)%16, location.y, (location.z%16+16)%16)
           if (entry) client.write('block_change', { location, type: palette[blockId(entry.bytes, i)] })
         }
-        if (result[16] === 2) client.write('system_chat', { content: require('prismarine-nbt').comp({ text:
-          require('prismarine-nbt').string('Micro:bit edit RAM is full. Move away from modified chunks to free it.') }), isActionBar: true })
+        if (result[16] === 2) client.write('system_chat', { content: nbt.comp({ text:
+          nbt.string('Micro:bit edit RAM is full. Move away from modified chunks to free it.') }), isActionBar: true })
       }
       if (!ended) client.write('acknowledge_player_digging', { sequenceId: sequence })
     })
@@ -314,8 +336,7 @@ function createGame (rpc, unused, options = {}) {
       if (p.status === 0 || p.status === 2) edit(p.location, 0, p.sequence, 2)
     })
     client.on('block_place', p => {
-      const d = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]][p.direction]
-      if (!d) return
+      if (!DIRECTIONS[p.direction]) return
       const block = inventory[p.hand === 1 ? 9 : selected]
       edit(p.location, block, p.sequence, 1, p)
     })

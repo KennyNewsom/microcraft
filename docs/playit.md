@@ -24,7 +24,7 @@ npm.cmd run start:playit
 
 After the 10,000-packet gate passes, the bridge listens on `127.0.0.1:25565` with
 Minecraft account verification enabled. Friends use the tunnel's public address
-in **Minecraft Java 26.1 or 26.2**. On this PC, use `localhost:25565`. Initial terrain
+in **Minecraft Java 26.1, 26.2 or 26.3**. On this PC, use `localhost:25565`. Initial terrain
 streaming still takes about 14 seconds. The tunnel does not change MCU gameplay,
 the four-player limit, RAM capacity, world saves, or the startup gate.
 
@@ -39,10 +39,10 @@ may use DNS SRV records, allowing players to omit an explicit port.
   Set `0.0.0.0` if direct LAN connections are also needed.
 - `MICROCRAFT_NETWORK=playit`: enables the same defaults with `npm.cmd start`.
 - `MICROCRAFT_ONLINE_MODE=true|false`: explicit authentication override. Public
-  mode defaults to `true`; players need valid Minecraft Java accounts. Offline
-  MicroBot probes are intended for LAN/test mode, not the authenticated endpoint.
+  and LAN modes default to `true`; players need valid Minecraft Java accounts.
+  Use `--test-player` on the bridge for a private movement-only bot.
 
-Ordinary `npm.cmd start` preserves the existing LAN/offline defaults. Environment
+Ordinary `npm.cmd start` also verifies accounts by default. Environment
 overrides persist in the PowerShell session, so remove an old override before
 expecting the profile default to apply.
 
@@ -73,6 +73,10 @@ chat certificates, message signatures, and acknowledgement history. Player chat
 is relayed unchanged using Java 26.1 signed chat packets. Reconnect after updating
 the bridge to receive the new profile and secure-chat configuration. If Minecraft
 reports an expired chat key, restart the game to refresh its account certificate.
+
+The normal listener advertises and enforces secure chat. The keys belong to the
+players and are issued by Mojang; no server certificate purchase is necessary.
+Explicit `MICROCRAFT_ONLINE_MODE=false` keeps the unverified-chat warning.
 
 Offline LAN/test mode has no authenticated skin profile and uses system messages
 for unsigned chat; it does not advertise secure chat. Slash commands are not
