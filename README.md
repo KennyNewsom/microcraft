@@ -164,12 +164,44 @@ Set `MICROCRAFT_ONLINE_MODE=false` only for offline testing; Minecraft's unverif
 chat warning is expected in that mode. Normal authenticated operation uses the
 players' Mojang-issued chat certificates; no purchased server certificate is needed.
 
+For interactive testing, open **Open Test Client Panel.bat**, or visit
+`http://127.0.0.1:8787` while the bridge is running. Add individually named
+`Client1`, `Client2`, etc., remove one client, or remove them all. Clients stand
+near spawn by default; the exploration checkbox makes new clients fly across
+chunk boundaries. Real players and test clients share the four-player limit.
+The panel runs only on loopback and does not expose account exceptions on the
+public listener. Set `MICROCRAFT_CONTROL_PORT` to use a different panel port.
+The panel shortcut starts the bridge and playit if needed, waits for the startup
+check to finish, and then opens your browser. After a PC restart, reconnect or
+reset the board if needed so it is waiting on its **L** screen; no reflash is done.
+
+## Pick block and saved worlds
+
+Middle-click a nearby block in creative mode to select its item. An existing
+hotbar item is reused; otherwise the server supplies it in a hotbar slot. Doors,
+stairs, slabs and redstone states pick their normal inventory item. Picking does
+not copy block-entity data or change the world.
+
+The local control panel includes **Saved worlds**, **Switch world**, and
+**Create & switch**. Switching saves and unloads the old world, disconnects all
+players, and selects the new world; reconnect afterward. Test clients can then be
+added again. The original save remains `default` in `world/`. Other saves live
+under `worlds/<name>/`, each with its own random terrain seed and chunk edits.
+`worlds/active.json` remembers the selected world across bridge restarts. Back up
+both save directories. Names use lowercase letters, numbers, hyphens or
+underscores; existing worlds are never overwritten by Create.
+
+World switching needs firmware revision **8**. Older supported firmware can still
+run the server, with switching disabled. The PC retains storage responsibility;
+terrain generation and game logic remain on the micro:bit.
+
 ## Build firmware
 
-Firmware revision **7** adds lossless column-copy/RLE compression for chunk streams
+Firmware revision **8** adds guarded world-seed changes after all players and
+chunks have left. It retains revision 7's lossless column-copy/RLE compression for chunk streams
 and compact saved-edit restores. It retains revision 6's bare-metal operation,
 larger cache, and streaming without per-packet PC round trips. The bridge also
-accepts revisions 5 and 6 with their previous wire formats; revision 5 has its old
+accepts revisions 5, 6 and 7 with their previous wire formats; revision 5 has its old
 3,072-edit limit. Existing chunk saves keep their IDs and need no conversion.
 Returning to the smaller firmware can exceed its RAM limit if more edits are loaded.
 The MCU compressor uses 520 bytes of static scratch RAM and preserves all block
@@ -185,6 +217,12 @@ python tools/build_firmware.py
 ```
 
 Copy `build/MICROCRAFT.hex` onto the **MICROBIT** drive, not a MAINTENANCE drive.
+For a one-click restore after running a different program on your board, stop
+the bridge and run **Reflash Microcraft Firmware.bat**. It rebuilds the current
+firmware, finds exactly one MICROBIT drive, and copies the HEX there. Disconnect
+other micro:bits first so the launcher cannot select the wrong board. It does
+not touch PC world saves. Wait for flashing to finish and the **L** screen, then
+start the server. Normal server and panel launchers never reflash automatically.
 The build emits an ELF, map, and `build/memory.json` beside the HEX. The linker
 rejects static allocations that overlap the reserved stack. The launcher does not
 reflash firmware or automatically reset the board.

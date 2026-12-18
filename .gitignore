@@ -5,9 +5,10 @@ __pycache__/
 *.hex
 *.bin
 world/
+worlds/
+video/
 logs/
 pip-*/
-video/output/
 *.log
 .env
 .env.*

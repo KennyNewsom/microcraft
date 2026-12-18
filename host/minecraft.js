@@ -14,6 +14,8 @@ const palette = statePalette.states.map(s => s.state)
 const itemPalette = new Map(paletteNames.map((name, id) => [data.itemsByName[name]?.id, id])
   .filter(([item, id]) => item !== undefined && id !== 0))
 for (const group of statePalette.groups) if (group.item !== undefined) itemPalette.set(group.item, group.start)
+const pickItems = statePalette.states.map(state => data.itemsByName[state.name]?.id ??
+  statePalette.groups.find(group => group.name === state.name)?.item)
 const blockId = (bytes, i) => bytes.length === 65536 ? bytes.readUInt16LE(i * 2) : bytes[i]
 const setBlockId = (bytes, i, value) => { if (bytes.length === 65536) bytes.writeUInt16LE(value, i * 2); else bytes[i] = value }
 const HEIGHT = 128
@@ -53,6 +55,23 @@ function createGame (rpc, options = {}) {
     beforePing: response => { response.favicon = getIcon(); return response },
     ...options })
   const sessions = Array(4).fill(null)
+  server.getPlayerSlots = () => sessions.filter(Boolean).map(s => ({
+    name: s.client.username, uuid: s.client.uuid, ready: s.ready, leaving: !!s.ended
+  }))
+  let switchingWorld = false
+  server.changeWorld = async action => {
+    if (switchingWorld) throw new Error('A world switch is already in progress')
+    switchingWorld = true
+    try {
+      for (const client of Object.values(server.clients)) client.end('Switching worlds. Please reconnect in a moment.')
+      const deadline = Date.now() + 120000
+      while (sessions.some(Boolean)) {
+        if (Date.now() > deadline) throw new Error('Timed out saving the current world; switch cancelled')
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      return await transaction(action)
+    } finally { switchingWorld = false }
+  }
   installChat(server, sessions, secureChat)
   // Serialize multi-RPC view changes and edits across all clients.
   let serialWork = Promise.resolve()
@@ -65,6 +84,7 @@ function createGame (rpc, options = {}) {
     const b = Buffer.alloc(48); payload.copy(b); b[47] = slot; return b
   }
   async function refreshViews () {
+    if (switchingWorld) return
     const active = sessions.filter(s => s?.joined && !s.ended)
     const distance = viewDistance(active.length)
     // Prepare the whole MCU union before reading any newly visible chunks.
@@ -131,6 +151,7 @@ function createGame (rpc, options = {}) {
     })
   })
   server.on('playerJoin', client => {
+    if (switchingWorld) { client.end('Switching worlds. Please reconnect in a moment.'); return }
     if (sessions.some(s => s?.client.uuid === client.uuid)) { client.end('That username is already connected.'); return }
     const slot = sessions.indexOf(null)
     if (slot < 0) { client.end('Microcraft has four player slots.'); return }
@@ -142,7 +163,7 @@ function createGame (rpc, options = {}) {
       }
     })
     const playerRpc = (op, payload) => rpc(op, actorPayload(slot, payload))
-    let ended = false; let teleportId = 0; let selected = 0
+    let ended = false; let teleportId = 0; let selected = 0; let inventoryState = 0
     const inventory = Array(10).fill(65535) // Hotbar plus offhand; reserved unsupported ID.
     let sneaking = false
     client.on('player_input', p => { sneaking = !!p.inputs.shift })
@@ -292,6 +313,28 @@ function createGame (rpc, options = {}) {
       if (slot < 0 || slot > 9) return
       inventory[slot] = p.item?.itemCount > 0 ? (itemPalette.get(p.item.itemId) ?? 65535) : 65535
     })
+    client.on('pick_item_from_block', packet => work(async () => {
+      const p = packet.position
+      if (!session.ready || !inside(p)) return
+      const pos = coordinates(session)
+      if ((p.x + 0.5 - pos.x) ** 2 + (p.y + 0.5 - pos.y - 1.62) ** 2 + (p.z + 0.5 - pos.z) ** 2 > 6.5 ** 2) return
+      const entry = session.chunks.get(chunkKey(Math.floor(p.x / 16), Math.floor(p.z / 16)))
+      if (!entry) return
+      const id = blockId(entry.bytes, index((p.x % 16 + 16) % 16, p.y, (p.z % 16 + 16) % 16))
+      const item = pickItems[id]
+      if (!id || item === undefined || !itemPalette.has(item)) return
+      const block = itemPalette.get(item)
+      let target = inventory.findIndex((value, i) => i < 9 && value === block)
+      if (target < 0) {
+        target = inventory[selected] === 65535 ? selected : inventory.slice(0, 9).indexOf(65535)
+        if (target < 0) target = selected
+        inventory[target] = block
+        client.write('set_slot', { windowId: 0, stateId: ++inventoryState, slot: 36 + target,
+          item: { itemCount: 1, itemId: item, addedComponentCount: 0, removedComponentCount: 0, components: [], removeComponents: [] } })
+      }
+      selected = target
+      client.write('held_item_slot', { slot: selected })
+    }))
     const edit = (p, block, sequence, action, placement = {}) => work(async () => {
       const clicked = { ...p }
       const payload = Buffer.alloc(21)

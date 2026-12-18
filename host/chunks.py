@@ -22,7 +22,7 @@ def atomic_json(path, value):
 
 
 class ChunkStore:
-    def __init__(self, root):
+    def __init__(self, root, seed=0x4d435246):
         self.root = Path(root)
         metadata = self.root / 'chunks-v1' / 'world.json'
         if metadata.exists():
@@ -30,7 +30,7 @@ class ChunkStore:
             if self.meta.get('generator') != 1 or self.meta.get('height') != HEIGHT:
                 raise ValueError('Unsupported chunk world format')
         else:
-            self.meta = {'generator': 1, 'height': HEIGHT, 'seed': 0x4d435246}
+            self.meta = {'generator': 1, 'height': HEIGHT, 'seed': seed}
             legacy = self.root / 'blocks.bin'
             if legacy.exists():
                 data = legacy.read_bytes()
@@ -51,6 +51,8 @@ class ChunkStore:
                             self.save((cx, cz), edits)
                 self.meta['migrated_legacy'] = True
             atomic_json(metadata, self.meta)
+        if type(self.meta.get('seed')) is not int or not 0 <= self.meta['seed'] <= 0xffffffff:
+            raise ValueError('Invalid world seed')
 
     def path(self, key):
         x, z = key

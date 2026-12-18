@@ -84,7 +84,7 @@ int main() {
         if(op==4) {
             memset(p,0,48);
             put32(p,sizeof(world)); put32(p+4,STATE_COUNT);
-            put32(p+8,7); put32(p+12,4); put32(p+16,World::HEIGHT);
+            put32(p+8,8); put32(p+12,4); put32(p+16,World::HEIGHT);
             put32(p+20,World::SLOTS); put32(p+24,world.used);
             put32(p+28,World::CAPACITY*3/4);
             put32(p+32,World::CAPACITY); put32(p+36,Platform::stackUsed());
@@ -93,7 +93,10 @@ int main() {
 #endif
             put32(p+44,3); // Column/RLE chunk codec and compact edit restore.
         } else if(op==11) {
-            if(configured) fail(12);
+            // World changes may reseed only after every old player and chunk is gone.
+            for(const auto &c:world.chunks) if(c.active) fail(12);
+            for(const auto &activePlayer:players) if(activePlayer.active) fail(12);
+            if(world.used) fail(12);
             world.seed=get32(p); configured=true;
         } else if(op==12) {
             unsigned slot=p[0]; int32_t x=int32_t(get32(p+1)),z=int32_t(get32(p+5));

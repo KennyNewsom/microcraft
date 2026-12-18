@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Microcraft · Test clients</title>
+<style>
+  :root { color-scheme: dark; font-family: "Segoe UI", system-ui, sans-serif; background: #101513; color: #edf3ee }
+  * { box-sizing: border-box } body { margin: 0; padding: 48px 20px }
+  main { max-width: 670px; margin: auto } header { display: flex; align-items: center; gap: 14px; margin-bottom: 32px }
+  .mark { display: grid; place-items: center; width: 44px; height: 44px; background: #23382c; color: #b2efa7; border: 1px solid #49694e; border-radius: 12px; font-weight: 800 }
+  h1 { font-size: 24px; letter-spacing: -.5px; margin: 0 0 4px } p { margin: 0; color: #a2b0a8; font-size: 14px; line-height: 1.6 }
+  .summary { display: flex; align-items: center; justify-content: space-between; padding: 22px; background: #19231d; border: 1px solid #304536; border-radius: 14px; margin-bottom: 20px }
+  .label { color: #a2b0a8; font-size: 13px } .count { display: block; font-size: 30px; font-weight: 700; margin-top: 3px }
+  .badge { background: #24362a; border: 1px solid #405c46; padding: 6px 10px; color: #b4e5ac; border-radius: 20px; font-size: 12px }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px }
+  button { font: inherit; font-size: 14px; font-weight: 600; border: 1px solid #435148; border-radius: 9px; padding: 11px 16px; background: #222d26; color: #edf3ee; cursor: pointer }
+  button:hover { background: #304136 } button:focus-visible, input:focus-visible { outline: 2px solid #b2efa7; outline-offset: 3px }
+  button.primary { background: #b2efa7; border-color: #b2efa7; color: #132116 } button.primary:hover { background: #c7ffbd }
+  button:disabled { opacity: .4; cursor: default } label { display: flex; align-items: center; gap: 8px; color: #a2b0a8; font-size: 13px }
+  input { accent-color: #b2efa7 } #error { color: #ffb1a5; margin: 16px 0; font-size: 14px }
+  #list { margin-top: 24px; display: grid; gap: 10px } .client { display: flex; align-items: center; gap: 12px; background: #19201c; border: 1px solid #303d34; border-radius: 12px; padding: 15px }
+  .number { background: #29392e; color: #b2efa7; border-radius: 8px; padding: 10px; font-weight: 700; min-width: 40px; text-align: center }
+  .details { flex: 1; min-width: 0 } .details strong { font-size: 15px } .details small { display: block; color: #a2b0a8; font-size: 12px; margin-top: 4px; overflow-wrap: anywhere }
+  .empty { padding: 35px 20px; text-align: center; border: 1px dashed #35433a; border-radius: 12px; color: #a2b0a8; font-size: 14px }
+  .worlds { margin-top: 28px; padding: 20px; border: 1px solid #35433a; border-radius: 12px }
+  .worlds h2 { font-size: 18px; margin: 0 0 8px }
+  .worlds .controls { margin-top: 14px; margin-bottom: 0 }
+  select, input[type=text] { font: inherit; font-size: 14px; background: #101513; color: #edf3ee; border: 1px solid #435148; border-radius: 8px; padding: 10px; min-width: 0; flex: 1 }
+  footer { margin-top: 24px; color: #829087; font-size: 12px; line-height: 1.7 } #players { margin-top: 10px }
+  @media(max-width:480px) { body { padding: 24px 16px } h1 { font-size: 21px } .summary { padding: 17px } }
+</style>
+<main>
+  <header><div class="mark" aria-hidden="true">M</div><div><h1>Microcraft test clients</h1><p>Add a player. Check the world. Remove them when done.</p></div></header>
+  <section class="summary" aria-label="Server capacity"><div><span class="label">Player slots in use</span><strong class="count" id="count">— / 4</strong></div><span class="badge" id="connection">Connecting…</span></section>
+  <div class="controls"><button class="primary" id="add" disabled>+ Add test client</button><button id="removeAll" disabled>Remove all test clients</button></div>
+  <label><input type="checkbox" id="moving"> Have new clients explore and stream chunks</label>
+  <div id="error" role="alert"></div>
+  <section id="list" aria-label="Test clients"></section>
+  <p id="players"></p>
+  <section class="worlds" id="worldSection" hidden>
+    <h2>Saved worlds</h2><p id="activeWorld"></p>
+    <div class="controls"><select id="worldSelect" aria-label="Saved world"></select><button id="switchWorld">Switch world</button></div>
+    <div class="controls"><input id="worldName" type="text" maxlength="32" placeholder="new-world" aria-label="New world name"><button id="createWorld">Create &amp; switch</button></div>
+    <p style="margin-top:12px">Switching saves the current world and disconnects players. Reconnect afterward. Names use lowercase letters, numbers, hyphens or underscores.</p>
+  </section>
+  <footer>Clients stand near spawn by default. Exploring clients fly around at height 60.<br>Test clients use real player slots and never place blocks or send chat.<br>This panel is available only on this PC. Keep it open or close it—the bridge keeps running.</footer>
+</main>
+<script nonce="__CONTROL_TOKEN__">
+  const token = '__CONTROL_TOKEN__'
+  const $ = id => document.getElementById(id)
+  let busy = false
+  let current
+  let lastClients = ''
+  let lastWorlds = ''
+  function render(state) {
+    current = state
+    $('count').textContent = `${state.used} / ${state.max}`
+    $('connection').textContent = 'Bridge connected'
+    $('add').disabled = busy || state.used >= state.max
+    $('removeAll').disabled = busy || !state.clients.length
+    $('players').textContent = state.players.length ? 'In the server: ' + state.players.map(p => p.name + (p.leaving ? ' (leaving)' : '')).join(', ') : ''
+    const worldSignature = JSON.stringify([state.worlds, busy])
+    if (state.worlds && worldSignature !== lastWorlds) {
+      lastWorlds = worldSignature
+      $('worldSection').hidden = false
+      const selected = $('worldSelect').value || state.worlds.active
+      $('worldSelect').replaceChildren()
+      for (const name of state.worlds.worlds) { const option = document.createElement('option'); option.value = name; option.textContent = name; $('worldSelect').append(option) }
+      $('worldSelect').value = state.worlds.worlds.includes(selected) ? selected : state.worlds.active
+      $('activeWorld').textContent = 'Active: ' + state.worlds.active + (state.worlds.canSwitch ? '' : ' · Reflash firmware revision 8 to enable switching')
+      const unavailable = busy || state.worlds.switching || !state.worlds.canSwitch
+      $('worldSelect').disabled = unavailable
+      $('worldName').disabled = unavailable
+      $('createWorld').disabled = unavailable
+      $('switchWorld').disabled = unavailable || $('worldSelect').value === state.worlds.active
+    }
+    const signature = JSON.stringify([state.clients, busy])
+    if (signature === lastClients) return
+    lastClients = signature
+    const focused = document.activeElement?.dataset.remove
+    $('list').replaceChildren()
+    if (!state.clients.length) {
+      const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'No test clients. Add one to start testing.'; $('list').append(empty)
+    }
+    for (const client of state.clients) {
+      const row = document.createElement('div'); row.className = 'client'
+      const number = document.createElement('div'); number.className = 'number'; number.textContent = client.name.replace('Client', '')
+      const details = document.createElement('div'); details.className = 'details'
+      const title = document.createElement('strong'); title.textContent = client.name
+      const status = document.createElement('small'); status.textContent = client.error || `${client.status} · ${client.moving ? 'exploring' : 'standing near spawn'}${client.distance ? ' · ' + client.distance + '-chunk view' : ''}`
+      details.append(title, status)
+      const remove = document.createElement('button'); remove.textContent = 'Remove'; remove.dataset.remove = client.name; remove.setAttribute('aria-label', `Remove ${client.name}`); remove.disabled = busy || client.status === 'leaving'; remove.onclick = () => action('/api/remove/' + encodeURIComponent(client.name))
+      row.append(number, details, remove); $('list').append(row)
+      if (focused === client.name) remove.focus()
+    }
+  }
+  async function action(path) {
+    if (busy) return
+    busy = true; if (current) render(current)
+    $('error').textContent = ''
+    try {
+      const response = await fetch(path, { method: 'POST', headers: { 'X-Microcraft-Control': token } })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Control request failed')
+      render(result)
+    } catch (error) { $('error').textContent = error.message }
+    finally { busy = false; if (current) render(current) }
+  }
+  async function refresh() {
+    if (busy) return
+    try { const response = await fetch('/api/state'); if (!response.ok) throw new Error(); render(await response.json()) }
+    catch { $('connection').textContent = 'Bridge offline'; $('add').disabled = true; $('removeAll').disabled = true }
+  }
+  $('add').onclick = () => action($('moving').checked ? '/api/add-moving' : '/api/add')
+  $('removeAll').onclick = () => action('/api/remove-all')
+  $('worldSelect').onchange = () => { $('switchWorld').disabled = busy || !current?.worlds?.canSwitch || $('worldSelect').value === current.worlds.active }
+  $('switchWorld').onclick = () => action('/api/world/switch/' + encodeURIComponent($('worldSelect').value))
+  $('createWorld').onclick = () => {
+    const name = $('worldName').value.trim()
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) { $('error').textContent = 'Enter a name with 1–32 lowercase letters, numbers, hyphens or underscores.'; return }
+    action('/api/world/create/' + encodeURIComponent(name))
+  }
+  refresh(); setInterval(refresh, 1000)
+</script>
+</html>

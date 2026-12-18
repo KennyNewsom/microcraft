@@ -41,13 +41,14 @@ async function identityService (onlineMode) {
   })
   await new Promise((resolve, reject) => { service.once('error', reject); service.listen(0, '127.0.0.1', resolve) })
   return { service, token, url: `http://127.0.0.1:${service.address().port}/identity`,
-    reserveTestClient (socket, uuid) {
+    reserveTestClient (socket, uuid, name = 'MicroBot') {
       if (socket.remoteAddress !== '127.0.0.1' || socket.localAddress !== '127.0.0.1' || socket.destroyed) {
         throw new Error('Test player must use a live loopback connection')
       }
+      if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) throw new Error('Invalid test player name')
       // Only the bridge itself can reserve this connection. No network endpoint
       // or public username exception is provided, and this bot cannot send chat.
-      identities.set(socket.localPort, { port: socket.localPort, uuid, name: 'MicroBot',
+      identities.set(socket.localPort, { port: socket.localPort, uuid, name,
         properties: [], authenticated: false, localTest: true, expires: Date.now() + 10000 })
     },
     consume (client, name) {

@@ -10,7 +10,8 @@ import threading
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '.tools/python'))
 import serial
 from link import Link
-from chunks import ChunkStore, Pager
+from chunks import Pager
+from worlds import WorldLibrary
 
 
 def emit(message):
@@ -42,16 +43,18 @@ def main():
         if int.from_bytes(capability[4:8], 'little') != len(palette):
             raise ValueError('Firmware palette differs from PC palette; flash the matching firmware')
         revision = int.from_bytes(capability[8:12], 'little')
-        if (revision not in (5, 6, 7) or
+        if (revision not in (5, 6, 7, 8) or
                 int.from_bytes(capability[12:16], 'little') != 4 or
                 int.from_bytes(capability[20:24], 'little') != 100):
-            raise ValueError('Firmware revision 5, 6 or 7 is required; flash the matching firmware')
+            raise ValueError('Firmware revision 5–8 is required; flash the matching firmware')
         buckets = int.from_bytes(capability[32:36], 'little') if revision >= 6 else 4096
         compression = int.from_bytes(capability[44:48], 'little') if revision >= 7 else 0
-        pager = Pager(link, ChunkStore(Path(__file__).resolve().parents[1] / 'world'), buckets, revision >= 6, compression)
+        library = WorldLibrary(Path(__file__).resolve().parents[1])
+        pager = Pager(link, library.store(library.active), buckets, revision >= 6, compression)
         report.update(firmware_revision=revision, serial_compression=bool(compression & 1), cache_bytes=int.from_bytes(capability[:4], 'little'),
                       edit_limit=int.from_bytes(capability[28:32], 'little'),
-                      runtime='bare-metal' if int.from_bytes(capability[40:44], 'little') else 'CODAL')
+                      runtime='bare-metal' if int.from_bytes(capability[40:44], 'little') else 'CODAL',
+                      worldState=library.info(revision >= 8))
         emit({'event': 'ready', 'report': report})
         while True:
             try:
@@ -64,7 +67,23 @@ def main():
                 break
             op = request['op']
             payload = bytes.fromhex(request.get('payload', ''))
-            if op == 21:
+            if op == 23:
+                response = json.dumps(library.info(revision >= 8)).encode()
+            elif op == 24:
+                try:
+                    if revision < 8:
+                        raise ValueError('World switching needs firmware revision 8. Run Reflash Microcraft Firmware.bat.')
+                    if pager.views or pager.loaded:
+                        raise ValueError('Players must leave before switching worlds')
+                    action = json.loads(payload)
+                    target = library.prepare(action['name'], action.get('create') is True)
+                    library.activate(action['name'])
+                except (ValueError, KeyError, OSError) as error:
+                    emit({'id': request['id'], 'error': str(error)})
+                    continue
+                pager = Pager(link, target, buckets, revision >= 6, compression)
+                response = json.dumps(library.info()).encode()
+            elif op == 21:
                 actor, cx, cz = struct.unpack('<Bii', payload)
                 pager.view(actor, (cx, cz))
                 response = pager.settle()

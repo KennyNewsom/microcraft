@@ -1,4 +1,4 @@
-# Microcraft runtime protocol revision 7
+# Microcraft runtime protocol revision 8
 
 Serial frames are 64 bytes: MCB1, opcode u8, reserved zero u8, length u16=48,
 sequence u32, payload[48], CRC32 u32 over bytes 0-59. Integers are little-endian.
@@ -24,12 +24,12 @@ The previous i16/byte-coordinate runtime is incompatible.
 
 | Op | Request payload | Reply payload |
 | --- | --- | --- |
-| 4 | empty heartbeat | u32 fields: cache bytes, palette size=3685, revision=7, players=4, height=128, slots=100, edit count, edit limit=12288, bucket count=16384, stack high-water bytes, bare-metal flag=1, compression flags=3 |
+| 4 | empty heartbeat | u32 fields: cache bytes, palette size=3685, revision=8, players=4, height=128, slots=100, edit count, edit limit=12288, bucket count=16384, stack high-water bytes, bare-metal flag=1, compression flags=3 |
 | 5 | clicked x/y/z i32 at 0/4/8, state/item u16 at 12, action at 14 (0 diagnostic raw, 1 use/place, 2 break), face at 15, yaw at 16, cursor Y/X/Z at 17/18/19, sneak at 20, actor at 47 | actual edited x/y/z at 0/4/8; accepted at 13, current state low byte at 14 / high byte at 18, matches baseline at 15, reason at 16 (0 OK, 1 invalid, 2 RAM full), changed at 17, changed-slot bitmap at 20-32 |
 | 8 | x/y/z fixed-point i32 at 0/4/8, actor | authoritative coordinates; accepted at 12 |
 | 9 | actor | spawn coordinates i32 x3; accepted at 12 |
 | 10 | actor | success at 12 |
-| 11 | seed u32 | echo; allowed once after startup |
+| 11 | seed u32 | echo; initial seed or revision-8 reseed only when every player/chunk is inactive and no edit entries remain |
 | 12 | free slot u8, chunk x/z i32 at 1/5 | success at 0; assigns procedural descriptor |
 | 13 | slot u8, stream cursor u16 at 1 | next cursor u16, count u8, up to 15 pairs of run length u8 / state u16 at byte 3 |
 | 14 | slot u8, count u8, up to 11 index u16 / state u16 records at 2 | success at 0; restore deltas; capacity failure stops bridge without changing disk |
@@ -116,6 +116,14 @@ player's view. View changes and edits are serialized; movement bursts coalesce.
 Op 22 returns 65,536 bytes of little-endian u16 states. Python appends changed
 chunk x/z i32 pairs after the 48-byte replies to edits, view changes, and leave.
 Node re-reads those chunks and broadcasts only their changed states.
+
+PC-only op 23 returns UTF-8 JSON with the active world, saved-world names and
+world-switch capability. Op 24 takes UTF-8 JSON `{name, create}` after Node has
+disconnected all players and awaited their MCU leave/save operations. Python
+opens or creates the target save, atomically remembers it, and assigns its seed
+with op 11. These management opcodes never reach the MCU directly. Validation
+errors return an IPC error without latching the healthy serial link. Serial or
+save failures retain the existing fail-closed behavior and saved files.
 
 Eviction is snapshot, atomic save if dirty, op 16, then op 15. A save failure
 cannot authorize eviction. Accepted changed-block replies also checkpoint that
