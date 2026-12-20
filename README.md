@@ -302,3 +302,8 @@ needed. The tests do not replace visual checking in the official Minecraft clien
 
 See [docs/protocol.md](docs/protocol.md) for serial operations. Local logs, saves,
 compiled firmware, dependencies, and generated media are excluded from Git.
+
+## Devlogs as of 12/20/2026
+devlog 1: [https://youtu.be/cxNhM3mYGpU?si=J13WzKcQGTvtY2cL](https://youtu.be/cxNhM3mYGpU?si=HLGEZyXzZXB0iW4d)
+
+devlog 2: [https://youtu.be/kG_3RduxRZk?si=Rpz79LDR4OPKPh7o](https://youtu.be/kG_3RduxRZk?si=Rpz79LDR4OPKPh7o)
