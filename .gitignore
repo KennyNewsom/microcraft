@@ -8,6 +8,8 @@ world/
 worlds/
 video/
 logs/
+backups/
+microcraft.local.json
 pip-*/
 *.log
 .env

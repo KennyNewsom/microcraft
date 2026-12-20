@@ -98,16 +98,27 @@ Set `MICROCRAFT_COMPAT=false` to run the original direct 26.1 listener without
 Java. `node tools/probe_versions.js` exercises simultaneous clients through 26.1
 and actual 26.3 wire translation against a fake MCU, including signed chat.
 
-Build and flash the firmware below. Find the serial port in Device Manager; COM5
-is the default. The MICROBIT drive is a flashing interface, not world storage.
+Build and flash the firmware below. The bridge discovers the micro:bit serial
+port automatically, including after a USB-port change. The MICROBIT drive is a
+flashing interface, not world storage. With multiple boards, **Start Microcraft.bat**
+and **Benchmark Baud.bat** ask which one to use. Enter its number or Q to cancel.
+The control panel does the same when it needs to start a server. One connected
+board is selected automatically. To give boards friendly names, add a
+`"boardNames": {"FULL_BOARD_ID": "Blue"}` entry to `microcraft.local.json`.
+
+For direct `npm.cmd start` runs, choose a board by setting
+`MICROCRAFT_BOARD_ID` or by creating an ignored
+`microcraft.local.json` containing `{"boardId":"YOUR-BOARD-ID"}`. Find IDs with
+`python host/ports.py --list`. The saved preference follows that board to a new
+COM number. If only one board is connected, it is selected automatically.
+An explicit `MICROCRAFT_PORT` overrides discovery for direct runs. Firmware
+backups belong in the ignored `backups/` folder and are not published to GitHub.
 
 1. Stop any existing bridge.
 2. Reset the board and wait for **L** on its display.
 3. Start from the project folder:
 
 ```powershell
-$env:MICROCRAFT_PORT = 'COM5'
-$env:MICROCRAFT_BAUD = '230400'
 npm.cmd start
 ```
 
@@ -121,13 +132,30 @@ npm.cmd start
 
 The server verifies Minecraft accounts by default and supports four
 creative players with distinct usernames. Set `MICROCRAFT_HOST=127.0.0.1` to listen
-only locally. For authenticated external connections through playit.gg, use
-`npm.cmd run start:playit` and follow [the playit setup guide](docs/playit.md).
+only locally. **Start Microcraft.bat** defaults to loopback with Playit disabled
+on a fresh install. For public access, follow the [Playit setup guide](docs/playit.md).
+You need a linked Playit agent, a Minecraft Java TCP tunnel and a private
+`microcraft.local.json` based on [microcraft.example.json](microcraft.example.json).
 Review the development addresses in `tools/enable-lan.ps1` before using it elsewhere.
 Use `npm.cmd` in PowerShell to avoid its script execution policy blocking `npm.ps1`.
 
-`MICROCRAFT_BAUD` accepts 115200, 230400, 460800, 921600, or 1000000. On this board,
-230400 passes; higher tested rates fail the startup gate. There is no silent fallback.
+For automatic speed selection, stop the server, close WebUSB editors such as
+MakeCode and run **Benchmark Baud.bat** once per Microcraft board. For a fresh
+installation, install the optional reset tool first with
+`python -m pip install --target .tools/diagnostics pyocd==0.47.0 hidapi`.
+The benchmark uses the launcher’s board selection. To target one specific board
+without fallback, use `python -u tools/benchmark_baud.py --board-id FULL_ID`.
+
+It tries 1000000, 921600, 460800, 230400 and 115200 baud in descending order.
+Each attempt starts with a software reset and must pass 10,000 exact echoes
+and an 81-chunk view in a temporary world. The first passing speed is saved
+by USB board ID under `.tools/baud/`. The board returns to L without flashing.
+Run the benchmark again to replace the result. If all speeds fail, automatic
+startup is blocked for that board until a successful benchmark.
+
+**Start Microcraft.bat** and `npm.cmd start` use the saved speed or 230400
+for an untested board. Set `MICROCRAFT_BAUD` to override the selection.
+Normal startup still runs the strict echo test without resets or retries.
 Stop with Ctrl+C and reset the MCU before restarting. **S** means startup passed;
 **X** means the link failed or the host stopped responding.
 
@@ -171,7 +199,7 @@ near spawn by default; the exploration checkbox makes new clients fly across
 chunk boundaries. Real players and test clients share the four-player limit.
 The panel runs only on loopback and does not expose account exceptions on the
 public listener. Set `MICROCRAFT_CONTROL_PORT` to use a different panel port.
-The panel shortcut starts the bridge and playit if needed, waits for the startup
+The panel shortcut starts the bridge and, if enabled, Playit, waits for the startup
 check to finish, and then opens your browser. After a PC restart, reconnect or
 reset the board if needed so it is waiting on its **L** screen; no reflash is done.
 

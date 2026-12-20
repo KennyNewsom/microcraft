@@ -23,12 +23,15 @@ try {
             $_.CommandLine -match 'host[/\\]server\.js'
         })
         if ($bridge.Count -eq 0) {
-            Write-Host 'Starting the bridge and playit.gg. The micro:bit must be connected and waiting on its L screen.'
+            . "$PSScriptRoot\select_board.ps1"
+            $selectedBoard = Select-MicrocraftBoard
+            if (!$selectedBoard) { exit 0 }
+            Write-Host 'Starting the bridge. The micro:bit must be connected and waiting on its L screen.'
             $logDirectory = Join-Path $projectDirectory 'logs'
             New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
             $launcher = Join-Path $PSScriptRoot 'start_microcraft.ps1'
             Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory $projectDirectory -ArgumentList @(
-                '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $launcher + '"')
+                '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $launcher + '"'), '-SelectedBoard', $selectedBoard
             ) -RedirectStandardOutput (Join-Path $logDirectory 'panel-launch.log') -RedirectStandardError (Join-Path $logDirectory 'panel-launch-errors.log') | Out-Null
         }
         Write-Host 'Waiting for the control panel. The 10,000-packet startup check takes about 70 seconds.'

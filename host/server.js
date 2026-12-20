@@ -3,16 +3,25 @@ const { spawn } = require('node:child_process')
 const readline = require('node:readline')
 const path = require('node:path')
 const { createGame } = require('./minecraft')
-const { networkSettings } = require('./network')
-const network = networkSettings()
+const { networkSettings, readSettings } = require('./network')
+const localSettings = readSettings()
+const network = networkSettings(process.env, process.argv.slice(2), localSettings.playit)
 const compatibility = require('./compatibility')
 const useCompatibility = process.env.MICROCRAFT_COMPAT !== 'false'
 if (useCompatibility) compatibility.checkInstalled()
 const root = path.resolve(__dirname, '..')
-const serialPort = process.env.MICROCRAFT_PORT || 'COM5'
-const baud = process.env.MICROCRAFT_BAUD || '230400'
-const child = spawn(process.env.PYTHON || 'python', ['-u', path.join(__dirname, 'bridge.py'),
-  '--port', serialPort, '--baud', baud], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] })
+const serialPort = process.env.MICROCRAFT_PORT || localSettings.serialPort
+const boardId = process.env.MICROCRAFT_BOARD_ID || localSettings.boardId
+const bridgeArgs = ['-u', path.join(__dirname, 'bridge.py')]
+if (process.env.MICROCRAFT_BAUD) bridgeArgs.push('--baud', process.env.MICROCRAFT_BAUD)
+if (process.env.MICROCRAFT_SELECTED_BOARD) {
+  bridgeArgs.push('--selected-board', process.env.MICROCRAFT_SELECTED_BOARD)
+} else {
+  if (serialPort) bridgeArgs.push('--port', serialPort)
+  if (boardId) bridgeArgs.push('--board-id', boardId)
+}
+const child = spawn(process.env.PYTHON || 'python', bridgeArgs,
+  { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] })
 let game; let proxy; let identity; let testPlayer; let controlPanel; let nextId = 1; let stopped = false
 const pending = new Map()
 function stop (error) {
@@ -45,6 +54,7 @@ function rpc (op, payload = Buffer.alloc(0)) {
 readline.createInterface({ input: child.stdout }).on('line', line => {
   try {
     const m = JSON.parse(line)
+    if (m.event === 'serial') console.log(`Micro:bit detected at ${m.port}, ${m.baud} baud${m.boardId ? ' (board ' + m.boardId + ')' : ''}`)
     if (m.event === 'progress') console.log(`Startup: ${m.packets}/10000 exact echoes`)
     if (m.event === 'fatal') return stop(new Error(m.error))
     if (m.event === 'ready') {
@@ -93,7 +103,12 @@ async function startGame (report) {
         registerConnection: identity ? (socket, uuid) => identity.reserveTestClient(socket, uuid) : undefined,
         onFailure: error => console.error('Test player:', error.message) })
     }
-    if (network.playit) console.log(`playit: Minecraft Java/TCP tunnel -> 127.0.0.1:${network.port}; Proxy Protocol: None`)
+    if (network.playit) {
+      console.log(`playit: Minecraft Java/TCP tunnel -> ${network.host}:${network.port}; Proxy Protocol: None`)
+      const address = localSettings.playit?.publicAddress
+      if (address && address !== 'your-server.gg') console.log(`Join: ${address}`)
+      else console.log('Use the public Java address from your playit dashboard.')
+    }
   })
   game.on('error', stop)
   game.on('bridgeError', stop)

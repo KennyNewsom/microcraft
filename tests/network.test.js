@@ -5,6 +5,18 @@ const mc = require('minecraft-protocol')
 const { networkSettings } = require('../host/network')
 const { createGame } = require('../host/minecraft')
 
+test('launcher uses local settings and keeps public DNS separate from the listener', () => {
+  const args = ['--launcher']
+  assert.deepEqual(networkSettings({}, args), { playit: false, host: '127.0.0.1', port: 25565, onlineMode: true })
+  const config = { ...require('../microcraft.example.json').playit, localIP: '127.0.0.2', port: 25570 }
+  assert.deepEqual(networkSettings({}, args, config), { playit: true, host: '127.0.0.2', port: 25570, onlineMode: true })
+  assert.equal(networkSettings({ MICROCRAFT_LISTEN_PORT: '25580' }, args, config).port, 25580)
+  assert.equal(networkSettings({}, args, { enabled: false }).playit, false)
+  for (const invalid of [{ enabled: 'false' }, { port: 0 }, { port: 65536 }, { localIP: 'your-server.gg' }]) {
+    assert.throws(() => networkSettings({}, args, invalid))
+  }
+})
+
 test('all launches default to verified accounts; offline testing is explicit', () => {
   assert.deepEqual(networkSettings({}, ['--playit']), { playit: true, host: '127.0.0.1', port: 25565, onlineMode: true })
   assert.deepEqual(networkSettings({}, []), { playit: false, host: '0.0.0.0', port: 25565, onlineMode: true })

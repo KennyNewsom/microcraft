@@ -12,6 +12,8 @@ import serial
 from link import Link
 from chunks import Pager
 from worlds import WorldLibrary
+from ports import select_port
+from baud import RATES, selected_rate
 
 
 def emit(message):
@@ -20,9 +22,15 @@ def emit(message):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--port', default='COM5')
-    parser.add_argument('--baud', type=int, choices=[115200, 230400, 460800, 921600, 1000000], default=115200)
+    parser.add_argument('--port')
+    parser.add_argument('--board-id')
+    parser.add_argument('--selected-board')
+    parser.add_argument('--baud', type=int, choices=RATES)
     args = parser.parse_args()
+    device = select_port(args.port, args.selected_board or args.board_id, strict=bool(args.selected_board))
+    args.port = device['port']
+    args.baud = args.baud or selected_rate(device['boardId'])
+    emit({'event': 'serial', 'baud': args.baud, **device})
     inbox = queue.Queue(maxsize=32)
 
     def read_input():

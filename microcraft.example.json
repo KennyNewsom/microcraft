@@ -1,0 +1,8 @@
+{
+  "playit": {
+    "enabled": true,
+    "publicAddress": "your-server.gg",
+    "localIP": "127.0.0.1",
+    "port": 25565
+  }
+}
